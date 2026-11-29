@@ -2,6 +2,10 @@
   "city": "成都",
   "region": "西南",
   "version": "1.0",
+  "systems": [
+    "地铁系统",
+    "有轨电车系统"
+  ],
   "lines": [
     {
       "id": "cd_m1",
@@ -78,7 +82,8 @@
           "terminal": "韦家碾",
           "reverse": false
         }
-      ]
+      ],
+      "system": "地铁系统"
     },
     {
       "id": "cd_m1b",
@@ -131,7 +136,8 @@
           "terminal": "四河",
           "reverse": false
         }
-      ]
+      ],
+      "system": "地铁系统"
     },
     {
       "id": "cd_m2",
@@ -224,7 +230,8 @@
           "terminal": "犀浦",
           "reverse": false
         }
-      ]
+      ],
+      "system": "地铁系统"
     },
     {
       "id": "cd_m3",
@@ -319,7 +326,8 @@
           "terminal": "双流西站",
           "reverse": false
         }
-      ]
+      ],
+      "system": "地铁系统"
     },
     {
       "id": "cd_m4",
@@ -400,7 +408,8 @@
           "terminal": "万盛",
           "reverse": false
         }
-      ]
+      ],
+      "system": "地铁系统"
     },
     {
       "id": "cd_m5",
@@ -477,7 +486,8 @@
           "terminal": "华桂路",
           "reverse": false
         }
-      ]
+      ],
+      "system": "地铁系统"
     },
     {
       "id": "cd_m6",
@@ -556,7 +566,8 @@
           "terminal": "望丛祠",
           "reverse": false
         }
-      ]
+      ],
+      "system": "地铁系统"
     },
     {
       "id": "cd_m7",
@@ -626,7 +637,8 @@
       "headway_normal": 7,
       "first_train": "06:00",
       "last_train": "23:00",
-      "ring": true
+      "ring": true,
+      "system": "地铁系统"
     },
     {
       "id": "cd_m10",
@@ -675,7 +687,8 @@
           "terminal": "太平园",
           "reverse": false
         }
-      ]
+      ],
+      "system": "地铁系统"
     },
     {
       "id": "cd_m18",
@@ -724,7 +737,8 @@
           "terminal": "火车南站",
           "reverse": false
         }
-      ]
+      ],
+      "system": "地铁系统"
     },
     {
       "id": "cd_tram_r2",
@@ -761,22 +775,41 @@
           "terminal": "望丛祠",
           "reverse": false
         }
-      ]
+      ],
+      "system": "有轨电车系统"
     }
   ],
   "external_walks": {},
   "transfers": [
     [
-      "火车北站",
-      "成都站"
+      {
+        "station": "火车北站",
+        "system": "地铁系统"
+      },
+      {
+        "station": "成都",
+        "system": "国家铁路系统"
+      }
     ],
     [
-      "成都东客站",
-      "成都东"
+      {
+        "station": "成都东客站",
+        "system": "地铁系统"
+      },
+      {
+        "station": "成都东",
+        "system": "国家铁路系统"
+      }
     ],
     [
-      "双流机场1航站楼",
-      "双流机场"
+      {
+        "station": "双流机场1航站楼",
+        "system": "地铁系统"
+      },
+      {
+        "station": "双流机场",
+        "system": "国家铁路系统"
+      }
     ]
   ],
   "aliases": [
@@ -784,5 +817,15 @@
       "双流机场2航站楼",
       "双流机场2航站楼站"
     ]
-  ]
+  ],
+  "station_systems": {
+    "国家铁路系统": {
+      "type": "national_rail",
+      "stations": [
+        "成都",
+        "成都东",
+        "双流机场"
+      ]
+    }
+  }
 }

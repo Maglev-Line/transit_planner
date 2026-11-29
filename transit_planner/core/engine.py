@@ -24,7 +24,8 @@ def alias_names(city: City | None, station: str) -> list[str]:
 
 def related_station_names(city: City, station: str) -> list[str]:
     """返回同站异名及可转乘站组中关联的站名。"""
-    groups = city.aliases + city.transfers
+    groups: list[list[str]] = [list(grp) for grp in city.aliases]
+    groups += [[ref.station for ref in grp] for grp in city.transfers]
     names = [station]
     seen = {station}
     pending = [station]
@@ -48,35 +49,108 @@ def station_name_on_line(city: City, line: Line, station: str) -> str:
     )
 
 
-def stations_same(city: City | None, a: str, b: str) -> bool:
-    """两站是否为同一车站（同名或同站异名），同付费系统不出闸。"""
-    if a == b:
+def step_system(city: City | None, step: Step | None) -> str:
+    """行程段所属的运营系统。
+
+    数据库线路取线路的 system；手动段（无线路ID）按站名在库中的归属推断，
+    站名跨系统无法唯一确定时返回空串（表示「未知」，判定时按兼容处理）。
+    """
+    if city is None or step is None:
+        return ""
+    if not step.manual:
+        try:
+            system = city.line(step.line_id).system
+        except LineError:
+            system = ""
+        if system:
+            return system
+    names = (step.from_station, step.to_station)
+    for name in names:
+        systems = city.systems_of_station(name)
+        if len(systems) == 1:
+            return systems[0]
+    if not step.type:
+        return ""
+    # 站名跨系统时按交通类型消歧：先查『仅录站名的强互通系统』（如 上海南 手动段选的是国铁），
+    # 再查线路类型（如 龙阳路 手动段选磁浮）
+    for sys_name, station_system in city.station_systems.items():
+        if station_system.type == step.type and any(n in station_system.stations for n in names):
+            return sys_name
+    for name in names:
+        for ln in city.lines_serving(name):
+            if ln.type == step.type and ln.system:
+                return ln.system
+    return ""
+
+
+def systems_compatible(city: City | None, sys_a: str, sys_b: str) -> bool:
+    """两个系统是否可视为同一系统：系统相同、任一未知，或同为『强互通』系统（国铁/城际）。"""
+    if not sys_a or not sys_b or sys_a == sys_b:
         return True
+    return city is not None and city.is_mutual_system(sys_a) and city.is_mutual_system(sys_b)
+
+
+def stations_same(city: City | None, a: str, b: str, sys_a: str = "", sys_b: str = "") -> bool:
+    """两站是否为同一车站（同名同系统或同站异名），同付费系统不出闸。
+
+    分系统后，同名但系统不同的是两座车站，即使站名相同也不并作一站。
+    """
+    if a == b:
+        if city is not None and city.combined and a in city.combined_shared_stations:
+            return False  # 组合城市中共用站名：分属两座城市/系统，不是同一座车站
+        return systems_compatible(city, sys_a, sys_b)
     if city is None:
         return False
     for grp in city.aliases:
         if a in grp and b in grp:
-            return True
+            return systems_compatible(city, sys_a, sys_b)
     return False
 
 
-def is_known_transfer(city: City | None, a: str, b: str) -> bool:
-    """两站是否为『转乘站』：同一地点但名称不同、分属不同付费系统（需出闸/换系统）。"""
-    if city is None or a == b:
+def _entry_matches(city: City | None, ref, station: str, system: str) -> bool:
+    """转乘站组条目是否匹配某站：站名相同，且系统相同 / 已知 / 同属『强互通』系统。"""
+    if ref.station != station:
         return False
+    if not system or not ref.system or ref.system == system:
+        return True
+    return city is not None and city.is_mutual_system(ref.system) and city.is_mutual_system(system)
+
+
+def _find_station_entry(city: City | None, grp: list, station: str, system: str,
+                        exclude: int | None = None) -> int | None:
+    """在转乘站组中查找站名+系统匹配且不同于 exclude 的条目序号。"""
+    for i, ref in enumerate(grp):
+        if i == exclude:
+            continue
+        if _entry_matches(city, ref, station, system):
+            return i
+    return None
+
+
+def is_known_transfer(city: City | None, a: str, b: str, sys_a: str = "", sys_b: str = "") -> bool:
+    """两站是否为『转乘站』：同一地点但需出闸/换系统（分属不同系统，或异名同地点）。"""
+    if city is None:
+        return False
+    if a == b and city.combined and a in city.combined_shared_stations:
+        return True
     for grp in city.transfers:
-        if a in grp and b in grp:
+        idx_a = _find_station_entry(city, grp, a, sys_a)
+        if idx_a is None:
+            continue
+        if _find_station_entry(city, grp, b, sys_b, exclude=idx_a) is not None:
             return True
     return False
 
 
-def step_is_transfer(city: City | None, prev_arrival: str | None, step: Step) -> bool:
+def step_is_transfer(city: City | None, prev_arrival: str | None, step: Step,
+                     prev_step: Step | None = None) -> bool:
     """本段上车前是否跨付费区转乘（转乘）：用户强制指定优先，否则按转乘站组自动判定。"""
     if step.transfer is not None:
         return bool(step.transfer)
-    if prev_arrival is not None and is_known_transfer(city, prev_arrival, step.from_station):
-        return True
-    return False
+    if prev_arrival is None:
+        return False
+    return is_known_transfer(city, prev_arrival, step.from_station,
+                             step_system(city, prev_step), step_system(city, step))
 
 
 def direction_sign(line: Line, direction: Direction) -> int:
@@ -241,20 +315,21 @@ def parse_stops(text: str) -> list[str]:
 
 
 def _resolve_walk(step: Step, prev_arrival: str | None, default_walk: float,
-                  city: City | None = None) -> float:
+                  city: City | None = None, prev_step: Step | None = None) -> float:
     if prev_arrival is None:
         return float(step.walk_minutes) if step.walk_minutes is not None else 0.0
     if step.walk_minutes is not None:
         return float(step.walk_minutes)
-    if stations_same(city, prev_arrival, step.from_station):
+    if stations_same(city, prev_arrival, step.from_station,
+                     step_system(city, prev_step), step_system(city, step)):
         return 0.0  # 同站换乘（含同站异名），未显式指定则记 0
     return float(default_walk)
 
 
 def resolve_walk(step: Step, prev_arrival: str | None, default_walk: float,
-                 city: City | None = None) -> float:
+                 city: City | None = None, prev_step: Step | None = None) -> float:
     """公开版换乘步行解析（供界面显示默认值使用）。"""
-    return _resolve_walk(step, prev_arrival, default_walk, city)
+    return _resolve_walk(step, prev_arrival, default_walk, city, prev_step)
 
 
 def pick_direction(line: Line, from_station: str, to_station: str) -> Direction | None:
@@ -279,13 +354,14 @@ def pick_direction(line: Line, from_station: str, to_station: str) -> Direction 
 
 
 def evaluate_manual_step(step: Step, prev_arrival: str | None, default_walk: float,
-                         city: City | None = None) -> SegmentResult:
+                         city: City | None = None, prev_step: Step | None = None) -> SegmentResult:
     """手动自选行程段：不依赖任何线路数据库。"""
     line_name = step.line_name or "手动线路"
     line = Line(
         id=f"manual_{line_name}", name=line_name, short_name=line_name,
         type=step.type or TYPE_METRO,
         color=step.color or "#888888", color2=step.color2 or "",
+        system=step_system(city, step),
         stations=[step.from_station, step.to_station],
         headway_rush=1.0, headway_normal=1.0,
     )
@@ -294,7 +370,7 @@ def evaluate_manual_step(step: Step, prev_arrival: str | None, default_walk: flo
     if not stops:
         stops = [step.from_station, step.to_station]
     run = float(step.run_minutes or 0)
-    walk = _resolve_walk(step, prev_arrival, default_walk, city)
+    walk = _resolve_walk(step, prev_arrival, default_walk, city, prev_step)
     stop_count = max(0, len(stops) - 1) if len(stops) >= 2 else 0
     return SegmentResult(step=step, line=line, direction=direction, stops=stops,
                          run_minutes=run, walk_minutes=walk, stop_count=stop_count, manual=True)
@@ -307,13 +383,15 @@ def evaluate_trip(city: City | None, trip: Trip) -> TripResult:
     """
     result = TripResult()
     prev_arrival: str | None = None
+    prev_step: Step | None = None
     zone = 0
     for i, step in enumerate(trip.steps):
-        transfer = i > 0 and step_is_transfer(city, prev_arrival, step)
+        transfer = i > 0 and step_is_transfer(city, prev_arrival, step, prev_step)
         if transfer:
             zone += 1  # 跨付费区转车 → 进入新的付费区
         if step.manual:
-            seg = evaluate_manual_step(step, prev_arrival, trip.transfer_walk_default, city=city)
+            seg = evaluate_manual_step(step, prev_arrival, trip.transfer_walk_default,
+                                       city=city, prev_step=prev_step)
         else:
             if city is None:
                 raise LineError("未加载线路库：非手动行程段需要城市线路数据，请切换城市或使用手动自选模式。")
@@ -322,7 +400,7 @@ def evaluate_trip(city: City | None, trip: Trip) -> TripResult:
             direction = line.directions[dir_idx]
 
             stops, minutes = compute_step(line, direction, step.from_station, step.to_station)
-            walk = _resolve_walk(step, prev_arrival, trip.transfer_walk_default, city)
+            walk = _resolve_walk(step, prev_arrival, trip.transfer_walk_default, city, prev_step)
             seg = SegmentResult(
                 step=step, line=line, direction=direction,
                 stops=stops, run_minutes=minutes, walk_minutes=walk,
@@ -332,6 +410,7 @@ def evaluate_trip(city: City | None, trip: Trip) -> TripResult:
         seg.paid_zone_index = zone
         result.segments.append(seg)
         prev_arrival = step.to_station
+        prev_step = step
     return result
 
 
@@ -386,9 +465,5 @@ def reachable_from(city: City, line: Line, direction: Direction, from_station: s
 
 
 def all_stations(city: City) -> list[str]:
-    """城市内全部站点的去重有序列表。"""
-    seen: dict[str, None] = {}
-    for ln in city.lines:
-        for s in ln.stations:
-            seen.setdefault(s)
-    return list(seen)
+    """城市内全部站点的去重有序列表（含仅录站名的国铁/城际系统站点）。"""
+    return city.station_names()

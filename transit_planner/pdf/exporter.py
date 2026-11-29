@@ -29,6 +29,24 @@ DEFAULT_FONT_REGISTRY = [
 DEFAULT_FONT = "YaHei"
 DEFAULT_FONT_BOLD = "YaHei-Bold"
 
+_ICON_IMPORT_FAILED = False
+
+
+def _icon(name: str, px: int = 9, color: str = "#333333") -> str:
+    """PDF 行内图标（reportlab 的 Paragraph 支持 <img>）；不可用时返回空串（只留文字）。"""
+    global _ICON_IMPORT_FAILED
+    if _ICON_IMPORT_FAILED:
+        return ""
+    try:
+        from ..ui import icons
+    except Exception:
+        _ICON_IMPORT_FAILED = True
+        return ""
+    png = icons.icon_png(name, max(8, px), color)
+    if not png:
+        return ""
+    return f'<img src="{Path(png).as_posix()}" width="{px}" height="{px}"/>'
+
 
 def register_fonts(registry: list) -> None:
     for name, path in registry:
@@ -119,12 +137,13 @@ class PDFExporter:
             if z is not None:
                 is_entry = z.segments and z.segments[0].step is seg.step
                 price_txt = f"　票价 ¥{z.price:.2f}" if z.price is not None else ""
-                marker = "🛂 进闸" if is_entry else "　│"
+                marker = (f'{_icon("switch", 9, "#2f6f6b")} 进闸'
+                          if is_entry else "　│")
                 inner.append(Paragraph(
                     f"{marker} 付费区 {z.index + 1}：{z.entry_station} → {z.exit_station}{price_txt}",
                     st["band_sub"]))
         if seg.transfer:
-            inner.append(Paragraph("⚠ 转乘（跨付费区，需出闸/换系统）", st["band_sub"]))
+            inner.append(Paragraph(f'{_icon("bell", 9, "#c0392b")} 转乘（跨付费区，需出闸/换系统）', st["band_sub"]))
         inner.append(Paragraph(
             f"{seg.step.from_station} <font color='{eff_color}'>→</font> {seg.step.to_station}"
             f"　|　方向：<b>{seg.direction.label}</b>　|　<font color='{eff_color}'><b>{fmt_minutes(seg.run_minutes)}</b></font>"
@@ -144,7 +163,7 @@ class PDFExporter:
                 (f"　|　首班 {line.first_train} / 末班 {line.last_train}" if line.first_train else ""),
                 st["band_sub"]))
         if seg.step.use_timetable:
-            inner.append(Paragraph("⏱ 按时刻表乘坐列车", st["band_sub"]))
+            inner.append(Paragraph(f'{_icon("clock", 9, "#555555")} 按时刻表乘坐列车', st["band_sub"]))
             if seg.step.timetable:
                 inner.append(self._timetable_flowable(seg.step, st))
         if seg.step.price is not None:
@@ -238,7 +257,7 @@ class PDFExporter:
             note = "同线续乘"
         if seg.transfer or prev.line.id != seg.line.id or prev_to != from_st:
             return Paragraph(
-                f"<b>↓ 换乘</b>　{prev_to} → <b>{from_st}</b>　({note})　"
+                f"{_icon('chevron-down', 9, '#0066aa')}<b>换乘</b>　{prev_to} → <b>{from_st}</b>　({note})　"
                 f"从 {prev.line.name} 换至 {seg.line.name}",
                 ParagraphStyle("trans", fontName=self.font, fontSize=8.5, leading=12,
                                textColor=colors.HexColor("#0066aa"),

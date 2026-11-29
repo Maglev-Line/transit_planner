@@ -5,8 +5,9 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field, asdict, fields
 from pathlib import Path
+from typing import Any
 
 # 交通类型常量
 TYPE_METRO = "metro"          # 地铁
@@ -63,6 +64,44 @@ class Direction:
 
 
 @dataclass
+class StationRef:
+    """『系统 + 站名』引用。
+
+    分系统后，站名的唯一标识是 (系统, 站名)：同一系统内同名才是同一座车站，
+    不同系统的同名站是两座车站（如需换乘须在 transfers 中转乘站组里登记）。
+    旧版数据只有站名，此时 system 为空串，表示「未分系统」。
+    """
+    station: str = ""
+    system: str = ""
+
+    def to_dict(self) -> dict:
+        return {"station": self.station, "system": self.system}
+
+    @classmethod
+    def from_dict(cls, data: dict | str) -> "StationRef":
+        if isinstance(data, str):        # 兼容旧格式：转乘站组只写站名
+            return cls(station=data, system="")
+        return cls(station=str(data.get("station", "")), system=str(data.get("system", "")))
+
+
+@dataclass
+class StationSystem:
+    """只录入站名、没有线路数据的『强互通』系统（如 国家铁路系统 / 广东城际系统）。
+
+    这类系统内的车站按站名互通（国铁/城际站名即站点），用于手动行程段的站名识别与转乘判定。
+    """
+    type: str = ""
+    stations: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        return {"type": self.type, "stations": list(self.stations)}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "StationSystem":
+        return cls(type=str(data.get("type", "")), stations=[str(x) for x in data.get("stations", [])])
+
+
+@dataclass
 class Line:
     """一条线路。stations 为有序站表，travel_minutes[i] 为 stations[i]->stations[i+1] 的时长(分钟)。"""
     id: str
@@ -80,6 +119,9 @@ class Line:
     last_train: str = ""
     ring: bool = False
     directions: list[Direction] = field(default_factory=list)
+    system: str = ""        # 所属运营系统（如 地铁系统 / 磁浮系统）；旧数据为空串
+    # 本程序尚未识别的线路字段（如 express 大站车 / direction_stops 方向站表），读写时原样保留
+    extra: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.directions and len(self.stations) >= 2:
@@ -125,13 +167,19 @@ class Line:
 
     def to_dict(self) -> dict:
         d = asdict(self)
+        d.update(d.pop("extra", None) or {})
+        if not d.get("system"):
+            d.pop("system", None)  # 旧数据未分系统：不写空字段，保持文件原样
         return d
 
     @classmethod
     def from_dict(cls, data: dict) -> "Line":
         data = dict(data)
-        data["directions"] = [Direction(**x) for x in data.get("directions", [])]
-        return cls(**data)
+        data["directions"] = [Direction(**x) for x in (data.get("directions") or [])]
+        known = {f.name for f in fields(cls)}
+        extra = {k: v for k, v in data.items() if k not in known}
+        kwargs = {k: v for k, v in data.items() if k in known}
+        return cls(extra=extra, **kwargs)
 
 
 @dataclass
@@ -142,12 +190,21 @@ class City:
     version: str = "1.0"
     lines: list[Line] = field(default_factory=list)
     external_walks: dict[str, float] = field(default_factory=dict)  # "A|B" -> 步行分钟
-    transfers: list[list[str]] = field(default_factory=list)
-    # 转乘站组：同一地点、不同名称、分属不同付费系统（如地铁"上海南站"↔国铁"上海南"），
-    # 换乘必须出闸/换系统，应标记为「转乘」。
+    systems: list[str] = field(default_factory=list)
+    # 本城市库内出现的运营系统名（分系统后，同一站名可属于不同系统）。
+    station_systems: dict[str, StationSystem] = field(default_factory=dict)
+    # 只录入站名的『强互通』系统（国家铁路系统 / 广东城际系统）：无线路数据，站名即可互通。
+    combined_shared_stations: list[str] = field(default_factory=list)
+    # 组合城市中共用站名：同名但分属不同城市/系统，不能并作一座车站，换乘按「转乘」处理。
+    transfers: list[list[StationRef]] = field(default_factory=list)
+    # 转乘站组：同一地点、换乘须出闸/换系统的车站集合（可能是同名不同系统，也可能异名）。
     aliases: list[list[str]] = field(default_factory=list)
     # 同站异名组：同一车站、同一付费系统、仅名称不同（如广州"西塱"↔广佛线"西朗"），
     # 换乘不出闸，按同站换乘（步行 0 分钟）处理。
+    extra: dict[str, Any] = field(default_factory=dict)
+    # 本程序尚未识别的城市级字段（如 through_services 跨线车），读写时原样保留
+    combined: bool = field(default=False, compare=False)
+    # 运行时标记：由多个城市在内存合并出来的虚拟城市，不落盘
 
     def line(self, line_id: str) -> Line:
         for ln in self.lines:
@@ -158,27 +215,104 @@ class City:
     def lines_serving(self, station: str) -> list[Line]:
         return [ln for ln in self.lines if station in ln.stations]
 
+    def all_system_names(self) -> list[str]:
+        """城市库中出现的全部系统名（声明的 + 线路使用的 + 仅录站名的），去重保序。"""
+        names: list[str] = []
+        candidates = [*self.systems, *self.station_systems, *(ln.system for ln in self.lines)]
+        for name in candidates:
+            if name and name not in names:
+                names.append(name)
+        return names
+
+    def systems_of_station(self, station: str) -> list[str]:
+        """某站名可能归属的全部系统（可能不止一个：不同系统的同名车站）。"""
+        out: list[str] = []
+        for ln in self.lines:
+            if ln.system and station in ln.stations and ln.system not in out:
+                out.append(ln.system)
+        for sys_name, ss in self.station_systems.items():
+            if station in ss.stations and sys_name not in out:
+                out.append(sys_name)
+        return out
+
+    def system_of_station(self, station: str) -> str:
+        """站名唯一归属的系统；同名跨系统等无法唯一确定时返回空串（表示未知）。"""
+        names = self.systems_of_station(station)
+        return names[0] if len(names) == 1 else ""
+
+    def is_mutual_system(self, system: str) -> bool:
+        """是否为仅录站名的『强互通』系统（国家铁路系统 / 广东城际系统等）。"""
+        return bool(system) and system in self.station_systems
+
+    def station_names(self) -> list[str]:
+        """全部站名（线路站点 + 仅录站名的系统站点），去重保序。"""
+        seen: dict[str, None] = {}
+        for ln in self.lines:
+            for s in ln.stations:
+                seen.setdefault(s)
+        for ss in self.station_systems.values():
+            for s in ss.stations:
+                seen.setdefault(s)
+        return list(seen)
+
+    def lines_by_system(self) -> list[tuple[str, list[Line]]]:
+        """按运营系统分组线路（顺序同 all_system_names，未分系统的线路排在最后）。"""
+        groups: dict[str, list[Line]] = {}
+        for ln in self.lines:
+            groups.setdefault(ln.system, []).append(ln)
+        order = [s for s in self.all_system_names() if s in groups]
+        if "" in groups:
+            order.append("")
+        return [(s, groups[s]) for s in order]
+
     def to_dict(self) -> dict:
-        return {
+        doc: dict[str, Any] = {
             "city": self.name,
             "region": self.region,
             "version": self.version,
-            "lines": [ln.to_dict() for ln in self.lines],
-            "external_walks": self.external_walks,
-            "transfers": self.transfers,
-            "aliases": self.aliases,
         }
+        if self.systems:
+            doc["systems"] = list(self.systems)
+        if self.station_systems:
+            doc["station_systems"] = {k: v.to_dict() for k, v in self.station_systems.items()}
+        if self.combined_shared_stations:
+            doc["combined_shared_stations"] = list(self.combined_shared_stations)
+        transfers = [
+            [ref if isinstance(ref, StationRef) else StationRef(station=str(ref)) for ref in grp]
+            for grp in self.transfers
+        ]
+        use_refs = any(ref.system for grp in transfers for ref in grp)
+        doc["lines"] = [ln.to_dict() for ln in self.lines]
+        doc["external_walks"] = self.external_walks
+        doc["transfers"] = [
+            [ref.to_dict() for ref in grp] if use_refs else [ref.station for ref in grp]
+            for grp in transfers
+        ]
+        doc["aliases"] = self.aliases
+        for key, value in self.extra.items():
+            doc.setdefault(key, value)
+        return doc
 
     @classmethod
     def from_dict(cls, data: dict) -> "City":
+        known = {"city", "region", "version", "lines", "external_walks", "systems",
+                 "station_systems", "combined_shared_stations", "transfers", "aliases"}
         return cls(
             name=data.get("city", "未命名"),
             region=data.get("region", ""),
             version=data.get("version", "1.0"),
-            lines=[Line.from_dict(x) for x in data.get("lines", [])],
-            external_walks=data.get("external_walks", {}),
-            transfers=data.get("transfers", []),
-            aliases=data.get("aliases", []),
+            lines=[Line.from_dict(x) for x in (data.get("lines") or [])],
+            external_walks=data.get("external_walks") or {},
+            systems=[str(x) for x in (data.get("systems") or [])],
+            station_systems={
+                str(k): StationSystem.from_dict(v)
+                for k, v in (data.get("station_systems") or {}).items()
+            },
+            combined_shared_stations=[str(x) for x in (data.get("combined_shared_stations") or [])],
+            transfers=[[StationRef.from_dict(x) for x in grp]
+                       for grp in (data.get("transfers") or [])],
+            aliases=[list(x) for x in (data.get("aliases") or [])],
+            extra={k: v for k, v in data.items() if k not in known},
         )
 
 
@@ -198,6 +332,7 @@ def merge_lines(first: Line, second: Line) -> Line:
         color=color,
         color2=primary.color2 or secondary.color2,
         operator=primary.operator or secondary.operator,
+        system=primary.system or secondary.system,
         stations=list(primary.stations),
         travel_minutes=list(primary.travel_minutes),
         headway_rush=primary.headway_rush,
@@ -206,7 +341,43 @@ def merge_lines(first: Line, second: Line) -> Line:
         last_train=primary.last_train or secondary.last_train,
         ring=primary.ring or secondary.ring,
         directions=list(primary.directions) or list(secondary.directions),
+        extra=dict(primary.extra) | {k: v for k, v in secondary.extra.items() if k not in primary.extra},
     )
+
+
+def _union_unique(first: list, second: list) -> list:
+    """合并两个列表并去重（保持先出现者在前）。"""
+    out = list(first)
+    out.extend(x for x in second if x not in out)
+    return out
+
+
+def merge_station_systems(first: dict[str, StationSystem],
+                          second: dict[str, StationSystem]) -> dict[str, StationSystem]:
+    """合并两套『仅录站名』系统：同名系统取并集，类型缺失时互相补齐。"""
+    out = {k: StationSystem(v.type, list(v.stations)) for k, v in first.items()}
+    for name, ss in second.items():
+        target = out.get(name)
+        if target is None:
+            out[name] = StationSystem(ss.type, list(ss.stations))
+        else:
+            if not target.type:
+                target.type = ss.type
+            target.stations = _union_unique(target.stations, ss.stations)
+    return out
+
+
+def merge_extras(first: dict[str, Any], second: dict[str, Any]) -> dict[str, Any]:
+    """合并未识别字段：列表取并集、字典取合并，其余保留先出现者。"""
+    out = dict(first)
+    for key, value in second.items():
+        if key not in out:
+            out[key] = value
+        elif isinstance(out[key], list) and isinstance(value, list):
+            out[key] = _union_unique(out[key], value)
+        elif isinstance(out[key], dict) and isinstance(value, dict):
+            out[key] = {**out[key], **value}
+    return out
 
 
 class CityLibrary:
@@ -264,8 +435,12 @@ class CityLibrary:
         return c
 
     def _load_combined(self, key: str) -> City:
-        """合并多座城市为一座虚拟城市（同 ID / 同名的线路自动合并，换乘与同站异名全部合并）。"""
-        merged = City(name=key, region="同城组合", version="1.0")
+        """合并多座城市为一座虚拟城市（同 ID / 同名的线路自动合并，换乘与同站异名全部合并）。
+
+        参与合并的每座城市视为各自独立的运营系统（系统名加「城市·」前缀），
+        这样不同城市的同名车站（如 广州「中山公园」与 深圳「中山公园」）不会被当成同一座车站。
+        """
+        merged = City(name=key, region="同城组合", version="1.0", combined=True)
         index_by_id: dict[str, int] = {}
         index_by_name: dict[str, int] = {}
         loaded_stems: set[str] = set()
@@ -279,7 +454,10 @@ class CityLibrary:
                 continue
             with path.open("r", encoding="utf-8") as f:
                 c = City.from_dict(json.load(f))
+            prefix = f"{part}·"
             for ln in c.lines:
+                if ln.system:
+                    ln.system = f"{prefix}{ln.system}"
                 idx = index_by_id.get(ln.id)
                 if idx is None and ln.name.strip():
                     idx = index_by_name.get(ln.name.strip())
@@ -293,12 +471,25 @@ class CityLibrary:
                 if ln.name.strip():
                     index_by_name[ln.name.strip()] = idx
             merged.external_walks.update(c.external_walks)
+            merged.systems = _union_unique(
+                merged.systems, [f"{prefix}{s}" for s in c.systems if s])
+            merged.station_systems = merge_station_systems(
+                merged.station_systems,
+                {f"{prefix}{name}": ss for name, ss in c.station_systems.items()},
+            )
+            merged.combined_shared_stations = _union_unique(
+                merged.combined_shared_stations, c.combined_shared_stations)
             for grp in c.transfers:
-                if grp not in merged.transfers:
-                    merged.transfers.append(grp)
+                prefixed = [
+                    StationRef(ref.station, f"{prefix}{ref.system}" if ref.system else "")
+                    for ref in grp
+                ]
+                if prefixed not in merged.transfers:
+                    merged.transfers.append(prefixed)
             for grp in c.aliases:
                 if grp not in merged.aliases:
                     merged.aliases.append(grp)
+            merged.extra = merge_extras(merged.extra, c.extra)
         return merged
 
     def _shared_siblings(self, city: str) -> tuple[str, ...]:
@@ -338,8 +529,13 @@ class CityLibrary:
             version=city.version or existing.version,
             lines=lines,
             external_walks=walks,
+            systems=_union_unique(existing.systems, city.systems),
+            station_systems=merge_station_systems(existing.station_systems, city.station_systems),
+            combined_shared_stations=_union_unique(
+                existing.combined_shared_stations, city.combined_shared_stations),
             transfers=transfers,
             aliases=aliases,
+            extra=merge_extras(existing.extra, city.extra),
         )
 
     def save(self, city: City) -> None:

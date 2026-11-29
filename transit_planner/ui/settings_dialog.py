@@ -7,14 +7,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QGridLayout, QHBoxLayout, QGroupBox, QLabel,
     QLineEdit, QComboBox, QCheckBox, QPushButton, QFileDialog, QMessageBox,
     QScrollArea, QTextBrowser, QWidget,
 )
 
-from .. import APP_NAME, __version__
+from .. import APP_NAME, WEB_VERSION_URL, __version__
 from ..core.settings import AppSettings
+from . import icons
 
 
 class SettingsDialog(QDialog):
@@ -141,6 +143,15 @@ class SettingsDialog(QDialog):
         gv.addWidget(QLabel(f"v{__version__}"), 1, 1)
         gv.addWidget(QLabel("用途："), 2, 0)
         gv.addWidget(QLabel("交通迷绕路运转行程规划工具"), 2, 1)
+        gv.addWidget(QLabel("网页版："), 3, 0)
+        self.lbl_web = QLabel()
+        self.lbl_web.setTextFormat(Qt.RichText)
+        self.lbl_web.setText(
+            f'{icons.icon_html("external-link", 13, "#1a73e8")}'
+            f'<a href="{WEB_VERSION_URL}">{WEB_VERSION_URL}</a>')
+        self.lbl_web.setOpenExternalLinks(True)
+        self.lbl_web.setToolTip("在浏览器中打开网页版（手机/电脑都能用）")
+        gv.addWidget(self.lbl_web, 3, 1)
         v.addWidget(gb_ver)
 
         v.addStretch(1)

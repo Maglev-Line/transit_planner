@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 
 from ..core import engine as E
 from ..core.models import Trip, fmt_minutes, type_display, TYPE_METRO
+from . import icons
 
 
 def _swatch_label(color_hex: str, color2: str = "") -> str:
@@ -142,10 +143,11 @@ class StepsPanel(QWidget):
                 if z is not None:
                     is_entry = z.segments and z.segments[0].step is s
                     price_txt = f"　票价 ¥{z.price:.2f}" if z.price is not None else ""
-                    marker = "🚇 进闸" if is_entry else "　│"
+                    marker = (f'{icons.icon_html("switch", 12, "#2f6f6b")} 进闸'
+                              if is_entry else "　│")
                     lines.append(f"{marker} 付费区 {z.index + 1}：{z.entry_station} → {z.exit_station}{price_txt}")
             if seg.transfer:
-                lines.append("⚠ 转乘（跨付费区，需出闸/换系统）")
+                lines.append(f'{icons.icon_html("bell", 12, "#c0392b")} 转乘（跨付费区，需出闸/换系统）')
             lines.append(
                 f"{_swatch_label(color, color2)}　"
                 f"<b>{seg.step.from_station} → {seg.step.to_station}</b>"
@@ -171,7 +173,7 @@ class StepsPanel(QWidget):
         if s.note:
             lines.append(f"备注/车次：{s.note}")
         if s.use_timetable:
-            lines.append("⏱ 按时刻表乘坐列车")
+            lines.append(f'{icons.icon_html("clock", 12, "#555555")} 按时刻表乘坐列车')
         if s.timetable:
             tt = "　".join(f"{t[0]} {t[1]}→{t[2]}" for t in s.timetable)
             lines.append(f"时刻表：{tt}")
@@ -183,11 +185,12 @@ class StepsPanel(QWidget):
     def _make_walk_row(self, i: int) -> QWidget:
         """第 i 段与上一段之间的换乘配置条（步行 + 是否跨付费区转乘）。"""
         s = self.trip.steps[i]
-        prev_to = self.trip.steps[i - 1].to_station
+        prev_step = self.trip.steps[i - 1]
+        prev_to = prev_step.to_station
         w = QWidget()
         h = QHBoxLayout(w)
         h.setContentsMargins(14, 2, 14, 2)
-        lbl = QLabel(f"␣ 换乘（{prev_to} → {s.from_station}）：")
+        lbl = QLabel(f'{icons.icon_html("switch", 12, "#6a6a6a")} 换乘（{prev_to} → {s.from_station}）：')
         lbl.setStyleSheet("color:#555555;")
         h.addWidget(lbl)
         spin = QDoubleSpinBox()
@@ -196,13 +199,14 @@ class StepsPanel(QWidget):
         if s.walk_minutes is not None:
             spin.setValue(s.walk_minutes)
         else:
-            spin.setValue(E.resolve_walk(s, prev_to, self.trip.transfer_walk_default, city=self.city))
+            spin.setValue(E.resolve_walk(s, prev_to, self.trip.transfer_walk_default,
+                                         city=self.city, prev_step=prev_step))
         h.addWidget(spin)
 
-        eff_transfer = E.step_is_transfer(self.city, prev_to, s)
+        eff_transfer = E.step_is_transfer(self.city, prev_to, s, prev_step)
         chk = QCheckBox("转乘")
         chk.setToolTip("跨付费区转车（需出闸/换系统，如 地铁↔国铁）。勾选后本段开始一个新的付费区；"
-                       "地铁线路库中的转乘站（如 上海南站↔上海南）会自动勾选。")
+                       "线路库中的转乘站（如 上海南站↔上海南）会自动勾选。")
         chk.blockSignals(True)
         chk.setChecked(eff_transfer)
         chk.blockSignals(False)
@@ -212,7 +216,8 @@ class StepsPanel(QWidget):
         if eff_transfer:
             note = QLabel("转乘")
             note.setStyleSheet("color:#c0392b;font-weight:bold;")
-        elif E.stations_same(self.city, prev_to, s.from_station):
+        elif E.stations_same(self.city, prev_to, s.from_station,
+                             E.step_system(self.city, prev_step), E.step_system(self.city, s)):
             note = QLabel("同站换乘")
             note.setStyleSheet("color:#999999;")
         else:

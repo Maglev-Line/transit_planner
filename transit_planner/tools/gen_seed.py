@@ -4,6 +4,9 @@
 站间运行时长给出合理默认值（地铁3分/市域5分/有轨3分/公交4分/国铁8分），
 并用 spans 覆盖特殊长区间。数据为便于使用而整理的近似值，可在软件内再精修。
 运行：python -m transit_planner.tools.gen_seed
+
+注意：本脚本输出的是**未分系统的旧格式**数据（不含 systems / station_systems / 线路 system），
+请勿用它覆盖已分系统的正式线路库，否则会丢失系统信息。
 """
 from __future__ import annotations
 

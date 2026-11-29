@@ -25,7 +25,10 @@ from ..core.models import (
 )
 from ..core.railway import build_12306_url
 from ..core.settings import AppSettings
+from ..providers import railway
 from ..providers.online import BaseMapProvider, OnlineProviderError, build_providers
+from . import icons
+from .train_query_dialog import TrainQueryDialog
 
 DEFAULT_COLOR = "#888888"
 
@@ -57,13 +60,14 @@ class AddStepDialog(QDialog):
 
     def __init__(self, city, parent=None, step: Step | None = None,
                  settings: AppSettings | None = None, city_label: str = "",
-                 prefill_favorite: bool = False):
+                 prefill_favorite: bool = False, trip_date: str = ""):
         super().__init__(parent)
         self.city = city
         self.city_label = city_label
         self.settings = settings or AppSettings.load()
         self._prefill_favorite = prefill_favorite
         self._step = step
+        self._trip_date = (trip_date or "").strip()
         self._matched_line: Line | None = None
         self._api_matched = False
         self._manual_color = DEFAULT_COLOR
@@ -205,6 +209,13 @@ class AddStepDialog(QDialog):
         self.chk_tt.toggled.connect(self._on_tt_toggled)
         tt_top.addWidget(self.chk_tt)
         tt_top.addStretch(1)
+        self.btn_query_train = QPushButton("查询国铁车次")
+        self.btn_query_train.setIcon(icons.icon("map", 16))
+        self.btn_query_train.setToolTip(
+            "在线查询国家铁路车次：按起终点站名查询，只取同站数据（不含同城其它车站），\n"
+            "选中后自动填入车次、发时/到时与经停站")
+        self.btn_query_train.clicked.connect(self._query_national_rail)
+        tt_top.addWidget(self.btn_query_train)
         self.lbl_12306 = QLabel('<a href="#" style="color:#0066aa;">铁路12306 查询本车次</a>')
         self.lbl_12306.setTextFormat(Qt.RichText)
         self.lbl_12306.setToolTip("点击跳转到铁路12306，按本段发站/到站查询车次信息")
@@ -490,11 +501,7 @@ class AddStepDialog(QDialog):
     def _all_stations(self) -> list[str]:
         if self.city is None:
             return []
-        seen: dict[str, None] = {}
-        for ln in self.city.lines:
-            for s in ln.stations:
-                seen.setdefault(s)
-        return list(seen)
+        return E.all_stations(self.city)
 
     def _populate_station_combos(self):
         if self._matched_line is not None:
@@ -648,6 +655,48 @@ class AddStepDialog(QDialog):
             return
         url = build_12306_url(from_st, to_st)
         QDesktopServices.openUrl(QUrl(url))
+
+    # ---------------- 国铁车次查询 ----------------
+    def _query_national_rail(self):
+        """在线查询国铁车次（只取同站数据），选中后填入本段。"""
+        from_st = self.cb_from.currentText().strip()
+        to_st = self.cb_to.currentText().strip()
+        if not from_st or not to_st:
+            QMessageBox.information(self, "提示", "请先填写起点站与到达站，再查询国铁车次。")
+            return
+        dlg = TrainQueryDialog(self, from_st, to_st, self._trip_date)
+        if dlg.exec():
+            journey = dlg.selected_journey()
+            if journey is not None:
+                self._apply_journey(journey)
+
+    def _apply_journey(self, journey: railway.TrainJourney) -> None:
+        """把查询到的车次填入表单：车次、类型、发时/到时、经停站。"""
+        self._matched_line = None   # 国铁车次按手动段处理，避免套用数据库线路
+        self._api_matched = False
+        self.ed_name.setText(journey.train_no)
+        self._set_type(TYPE_RAIL)
+        self.cb_from.setEditText(journey.from_station)
+        self.cb_to.setEditText(journey.to_station)
+        self.cb_dir.setEditText(f"{journey.to_station}方向")
+        self.chk_tt.setChecked(True)
+        self.table_tt.setRowCount(0)
+        self.table_tt.insertRow(0)
+        for c, val in enumerate((journey.train_no, journey.depart, journey.arrive)):
+            self.table_tt.setItem(0, c, QTableWidgetItem(val))
+        self._recompute_from_timetable()
+        if not self.ed_note.text().strip() and journey.duration:
+            self.ed_note.setText(f"历时 {journey.duration}")
+        try:  # 经停站按时刻表补齐（尽力而为，失败不影响填写）
+            stops = railway.train_stops(journey.train_no, self._trip_date)
+            names = [s[0] for s in stops]
+            i = names.index(journey.from_station)
+            j = names.index(journey.to_station, i + 1)
+            self.ed_stops.setText("、".join(names[i:j + 1]))
+        except Exception:
+            pass
+        self.lbl_reco.setText(
+            f"已填入国铁车次：{journey.summary}（同站数据，已排除同城其它车站）")
 
     # ---------------- 载入编辑 ----------------	
     def _load_step(self, step: Step):

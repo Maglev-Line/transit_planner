@@ -2,6 +2,23 @@
   "city": "重庆",
   "region": "西南",
   "version": "1.0",
+  "systems": [
+    "轨道交通系统",
+    "云巴系统",
+    "长江索道"
+  ],
+  "station_systems": {
+    "国家铁路系统": {
+      "type": "national_rail",
+      "stations": [
+        "重庆北",
+        "重庆西",
+        "重庆东",
+        "江北机场",
+        "江津北"
+      ]
+    }
+  },
   "lines": [
     {
       "id": "cq_m0",
@@ -90,16 +107,17 @@
       "ring": true,
       "directions": [
         {
-          "label": "顺时针(重庆西站→重庆西站)",
+          "label": "顺时针",
           "terminal": null,
           "reverse": false
         },
         {
-          "label": "逆时针(重庆西站→重庆西站)",
+          "label": "逆时针",
           "terminal": null,
           "reverse": true
         }
-      ]
+      ],
+      "system": "轨道交通系统"
     },
     {
       "id": "cq_m1",
@@ -178,7 +196,8 @@
           "terminal": "朝天门",
           "reverse": false
         }
-      ]
+      ],
+      "system": "轨道交通系统"
     },
     {
       "id": "cq_m2",
@@ -257,7 +276,8 @@
           "terminal": "较场口",
           "reverse": false
         }
-      ]
+      ],
+      "system": "轨道交通系统"
     },
     {
       "id": "cq_m3",
@@ -364,7 +384,8 @@
           "terminal": "鱼洞",
           "reverse": false
         }
-      ]
+      ],
+      "system": "轨道交通系统"
     },
     {
       "id": "cq_mkg",
@@ -407,7 +428,8 @@
           "terminal": "碧津",
           "reverse": false
         }
-      ]
+      ],
+      "system": "轨道交通系统"
     },
     {
       "id": "cq_m4",
@@ -500,7 +522,8 @@
           "terminal": "石马河立交",
           "reverse": false
         }
-      ]
+      ],
+      "system": "轨道交通系统"
     },
     {
       "id": "cq_m5",
@@ -542,7 +565,7 @@
         "中梁山",
         "金建路",
         "华岩中心",
-        "跳蹬"
+        "跳磴"
       ],
       "travel_minutes": [
         3.0,
@@ -584,8 +607,8 @@
       "ring": false,
       "directions": [
         {
-          "label": "跳蹬方向",
-          "terminal": "跳蹬",
+          "label": "跳磴方向",
+          "terminal": "跳磴",
           "reverse": false
         },
         {
@@ -593,7 +616,8 @@
           "terminal": "悦港北路",
           "reverse": false
         }
-      ]
+      ],
+      "system": "轨道交通系统"
     },
     {
       "id": "cq_m6",
@@ -678,7 +702,8 @@
           "terminal": "茶园",
           "reverse": false
         }
-      ]
+      ],
+      "system": "轨道交通系统"
     },
     {
       "id": "cq_m6b",
@@ -715,7 +740,8 @@
           "terminal": "刘家坪",
           "reverse": false
         }
-      ]
+      ],
+      "system": "轨道交通系统"
     },
     {
       "id": "cq_mgb",
@@ -770,7 +796,8 @@
           "terminal": "礼嘉",
           "reverse": false
         }
-      ]
+      ],
+      "system": "轨道交通系统"
     },
     {
       "id": "cq_m9",
@@ -857,7 +884,8 @@
           "terminal": "高滩岩",
           "reverse": false
         }
-      ]
+      ],
+      "system": "轨道交通系统"
     },
     {
       "id": "cq_m10",
@@ -938,7 +966,99 @@
           "terminal": "兰花路",
           "reverse": false
         }
-      ]
+      ],
+      "express": [
+        {
+          "id": "direct_fast",
+          "name": "快速车",
+          "stops": [
+            "兰花路",
+            "万寿路",
+            "七星岗",
+            "大礼堂",
+            "曾家岩",
+            "鲤鱼池",
+            "红土地",
+            "重庆北站南广场",
+            "重庆北站北广场",
+            "上湾路",
+            "江北机场T3航站楼",
+            "江北机场T2航站楼",
+            "中央公园西",
+            "王家庄"
+          ],
+          "section_minutes": [],
+          "skip_minutes": 0.4,
+          "headway_text": ""
+        }
+      ],
+      "system": "轨道交通系统"
+    },
+    {
+      "id": "cq_m15",
+      "name": "重庆轨道交通15号线",
+      "short_name": "15号线",
+      "type": "suburban",
+      "color": "#0077C8",
+      "color2": "",
+      "operator": "",
+      "stations": [
+        "井口",
+        "礼学路",
+        "金山寺",
+        "欢乐谷",
+        "重光立交",
+        "重光",
+        "金福路",
+        "金童路",
+        "果塘路",
+        "西南政法大学",
+        "宝圣湖",
+        "双龙湖",
+        "江北机场T3航站楼",
+        "天堡",
+        "龙港大道",
+        "复盛",
+        "福惠大道",
+        "两江影视城"
+      ],
+      "travel_minutes": [
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        7.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0
+      ],
+      "headway_rush": 5.0,
+      "headway_normal": 9.0,
+      "first_train": "",
+      "last_train": "",
+      "ring": false,
+      "directions": [
+        {
+          "label": "两江影视城方向",
+          "terminal": "两江影视城",
+          "reverse": false
+        },
+        {
+          "label": "井口方向",
+          "terminal": "井口",
+          "reverse": false
+        }
+      ],
+      "system": "轨道交通系统"
     },
     {
       "id": "cq_m18",
@@ -950,7 +1070,7 @@
       "operator": "",
       "stations": [
         "跳磴南",
-        "跳蹬",
+        "跳磴",
         "金鳌山",
         "伏牛溪",
         "白居寺",
@@ -1005,7 +1125,8 @@
           "terminal": "跳磴南",
           "reverse": false
         }
-      ]
+      ],
+      "system": "轨道交通系统"
     },
     {
       "id": "cq_sub_jt",
@@ -1016,7 +1137,7 @@
       "color2": "",
       "operator": "",
       "stations": [
-        "跳蹬",
+        "跳磴",
         "石林寺",
         "九龙园",
         "双福",
@@ -1044,11 +1165,12 @@
           "reverse": false
         },
         {
-          "label": "跳蹬方向",
-          "terminal": "跳蹬",
+          "label": "跳磴方向",
+          "terminal": "跳磴",
           "reverse": false
         }
-      ]
+      ],
+      "system": "轨道交通系统"
     },
     {
       "id": "cq_sub_bt",
@@ -1093,7 +1215,8 @@
           "terminal": "璧山",
           "reverse": false
         }
-      ]
+      ],
+      "system": "轨道交通系统"
     },
     {
       "id": "cq_cloud_yb",
@@ -1104,7 +1227,7 @@
       "color2": "",
       "operator": "",
       "stations": [
-        "1号地铁",
+        "1号地铁站",
         "科创小镇",
         "景山路",
         "千层岩",
@@ -1148,11 +1271,12 @@
           "reverse": false
         },
         {
-          "label": "1号地铁方向",
-          "terminal": "1号地铁",
+          "label": "1号地铁站方向",
+          "terminal": "1号地铁站",
           "reverse": false
         }
-      ]
+      ],
+      "system": "云巴系统"
     },
     {
       "id": "cq_cable_cjsd",
@@ -1185,38 +1309,155 @@
           "terminal": "上新街",
           "reverse": false
         }
+      ],
+      "system": "长江索道"
+    }
+  ],
+  "through_services": [
+    {
+      "id": "cq_through_m5_m0_m4",
+      "name": "重庆轨道交通5号线—环线—4号线跨线车",
+      "short_name": "跨线车",
+      "type": "metro",
+      "color": "#B35A20",
+      "color2": "",
+      "operator": "",
+      "headway_rush": 10,
+      "headway_normal": 15,
+      "segments": [
+        {
+          "line_id": "cq_m5",
+          "from_station": "跳磴",
+          "to_station": "重庆西站"
+        },
+        {
+          "line_id": "cq_m0",
+          "from_station": "重庆西站",
+          "to_station": "民安大道",
+          "reverse": false
+        },
+        {
+          "line_id": "cq_m4",
+          "from_station": "民安大道",
+          "to_station": "唐家沱"
+        }
+      ],
+      "express": [
+        {
+          "id": "cq_direct_fast",
+          "name": "直快车",
+          "stops": [
+            "跳磴",
+            "华岩中心",
+            "金建路",
+            "重庆西站",
+            "上桥",
+            "重庆图书馆",
+            "沙坪坝",
+            "冉家坝",
+            "民安大道",
+            "重庆北站北广场",
+            "头塘",
+            "唐家沱"
+          ],
+          "section_minutes": [],
+          "skip_minutes": 0.4,
+          "headway_text": "30分钟一班"
+        }
       ]
     }
   ],
   "external_walks": {},
   "transfers": [
     [
-      "重庆北站南广场",
-      "重庆北"
+      {
+        "system": "轨道交通系统",
+        "station": "重庆北站南广场"
+      },
+      {
+        "system": "国家铁路系统",
+        "station": "重庆北"
+      }
     ],
     [
-      "重庆北站北广场",
-      "重庆北"
+      {
+        "system": "轨道交通系统",
+        "station": "重庆北站北广场"
+      },
+      {
+        "system": "国家铁路系统",
+        "station": "重庆北"
+      }
     ],
     [
-      "重庆西站",
-      "重庆西"
+      {
+        "system": "轨道交通系统",
+        "station": "重庆西站"
+      },
+      {
+        "system": "国家铁路系统",
+        "station": "重庆西"
+      }
     ],
     [
-      "重庆东站",
-      "重庆东"
+      {
+        "system": "轨道交通系统",
+        "station": "重庆东站"
+      },
+      {
+        "system": "国家铁路系统",
+        "station": "重庆东"
+      }
     ],
     [
-      "江北机场T3航站楼",
-      "江北机场"
+      {
+        "system": "轨道交通系统",
+        "station": "江北机场T3航站楼"
+      },
+      {
+        "system": "国家铁路系统",
+        "station": "江北机场"
+      }
     ],
     [
-      "江津高铁",
-      "江津北"
+      {
+        "system": "轨道交通系统",
+        "station": "江津高铁"
+      },
+      {
+        "system": "国家铁路系统",
+        "station": "江津北"
+      }
     ],
     [
-      "1号地铁",
-      "璧山"
+      {
+        "station": "璧山",
+        "system": "轨道交通系统"
+      },
+      {
+        "station": "1号地铁站",
+        "system": "云巴系统"
+      }
+    ],
+    [
+      {
+        "station": "朝天门",
+        "system": "轨道交通系统"
+      },
+      {
+        "station": "新华路",
+        "system": "长江索道"
+      }
+    ],
+    [
+      {
+        "station": "上新街",
+        "system": "轨道交通系统"
+      },
+      {
+        "station": "上新街",
+        "system": "长江索道"
+      }
     ]
   ],
   "aliases": []

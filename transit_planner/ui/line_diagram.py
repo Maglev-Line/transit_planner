@@ -18,6 +18,7 @@ from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPainte
 from PySide6.QtWidgets import QInputDialog, QMenu, QMessageBox, QWidget
 
 from ..core.models import City, Line
+from . import icons
 
 COL_W = 160        # 相邻车站圆心水平间距
 R = 20             # 车站圆圈半径
@@ -628,8 +629,14 @@ class LineDiagramWidget(QWidget):
             f = QFont(self.font().family(), 9)
             f.setBold(True)
             p.setFont(f)
-            p.drawText(QRectF(0, 6, self.width(), 22), Qt.AlignHCenter,
-                       "▶ 请点击主线上的车站作为主支分离点")
+            text = "请点击主线上的车站作为主支分离点"
+            pm = icons.icon_pixmap("branch", 14, "#c0392b")
+            tw = p.fontMetrics().horizontalAdvance(text)
+            gap = pm.width() + 6 if not pm.isNull() else 0
+            x = (self.width() - tw - gap) / 2
+            if not pm.isNull():
+                p.drawPixmap(int(x), 8, pm)
+            p.drawText(QRectF(x + gap, 6, tw + 4, 22), Qt.AlignLeft | Qt.AlignVCenter, text)
 
     def _draw_seg(self, p: QPainter, sg: dict, color: str) -> None:
         sel = self._sel == sg["ref"]

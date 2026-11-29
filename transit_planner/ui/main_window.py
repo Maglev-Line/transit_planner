@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QSize
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtCore import Qt, QSize, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
     QSplitter, QComboBox, QLineEdit, QListWidget, QListWidgetItem, QLabel,
@@ -22,7 +22,8 @@ from ..core.models import CityLibrary, Trip, Step, TYPE_LABELS, fmt_minutes
 from ..core import engine as E
 from ..core.settings import AppSettings
 from ..pdf.exporter import export_pdf
-from .. import APP_NAME, __version__
+from .. import APP_NAME, WEB_VERSION_URL, __version__
+from . import icons
 from .data_editor import DataEditor
 from .add_step_dialog import AddStepDialog
 from .steps_panel import StepsPanel
@@ -145,6 +146,14 @@ class MainWindow(QMainWindow):
         btn_pdf.clicked.connect(self._export_pdf)
         btn_pdf.setStyleSheet("font-weight:bold;")
         toolbar.addWidget(btn_pdf)
+        toolbar.addSpacing(8)
+        self.btn_web = QPushButton("网页版")
+        self.btn_web.setIcon(icons.icon("external-link", 16))
+        self.btn_web.setToolTip(
+            f"在浏览器中打开网页版（手机/电脑都能用）：{WEB_VERSION_URL}\n"
+            "同一套线路库与规划思路，适合在路上随手查看行程")
+        self.btn_web.clicked.connect(self._open_web_version)
+        toolbar.addWidget(self.btn_web)
         root.addLayout(toolbar)
 
         # 主分割
@@ -304,6 +313,11 @@ class MainWindow(QMainWindow):
             self._reload_cities()
             self._preselect_favorite()
 
+    def _open_web_version(self):
+        """打开网页版（引导用户在手机/浏览器中使用）。"""
+        QDesktopServices.openUrl(QUrl(WEB_VERSION_URL))
+        self.statusBar().showMessage(f"已在浏览器中打开网页版：{WEB_VERSION_URL}", 5000)
+
     def _on_paid_mode_toggled(self, on: bool):
         self.trip.paid_zone_mode = bool(on)
         self._after_steps_changed()
@@ -326,14 +340,24 @@ class MainWindow(QMainWindow):
         self._sync_panel()
 
     def _populate_line_list(self):
+        """按运营系统分组显示线路库（分系统后同名站分属不同系统，分组显示更清楚）。"""
         self.list_lines.clear()
-        for ln in self.city.lines:
-            item = QListWidgetItem(swatch_icon(ln.color, ln.color2), f"{ln.name}（{ln.type_label}）")
-            item.setData(Qt.UserRole, ln.id)
-            item.setToolTip(
-                f"{ln.name}\n类型：{ln.type_label}\n方向：{' / '.join(d.label for d in ln.directions)}\n"
-                f"班次：{ln.headway_text}\n站点数：{len(ln.stations)}")
-            self.list_lines.addItem(item)
+        for system, lines in self.city.lines_by_system():
+            header = QListWidgetItem(f"── {system or '未分系统'} ──")
+            header.setFlags(Qt.NoItemFlags)   # 分组标题不可选中
+            header.setForeground(QColor("#7a7a7a"))
+            font = header.font()
+            font.setBold(True)
+            header.setFont(font)
+            self.list_lines.addItem(header)
+            for ln in lines:
+                item = QListWidgetItem(swatch_icon(ln.color, ln.color2), f"{ln.name}（{ln.type_label}）")
+                item.setData(Qt.UserRole, ln.id)
+                item.setToolTip(
+                    f"{ln.name}\n系统：{ln.system or '未分系统'}\n类型：{ln.type_label}\n"
+                    f"方向：{' / '.join(d.label for d in ln.directions)}\n"
+                    f"班次：{ln.headway_text}\n站点数：{len(ln.stations)}")
+                self.list_lines.addItem(item)
 
     def _sync_panel(self):
         self.panel.set_data(self.trip, self.city)
@@ -344,8 +368,11 @@ class MainWindow(QMainWindow):
         if self.city is None:
             return
         lid = item.data(Qt.UserRole)
+        if not lid:      # 分组标题
+            return
         ln = self.city.line(lid)
         info = (f"<b>{ln.name}</b>　[{ln.color}]\n"
+                f"所属系统：{ln.system or '未分系统'}\n"
                 f"类型：{ln.type_label}　{ln.operator}\n"
                 f"方向：{' / '.join(d.label for d in ln.directions)}\n"
                 f"发车班次：{ln.headway_text}\n"
@@ -357,6 +384,8 @@ class MainWindow(QMainWindow):
         if self.city is None:
             return
         lid = item.data(Qt.UserRole)
+        if not lid:      # 分组标题
+            return
         self._open_add_step(self.city.line(lid))
 
     # ---------------- 添加 / 编辑行程 ----------------
@@ -366,7 +395,8 @@ class MainWindow(QMainWindow):
             line = None
         dlg = AddStepDialog(self.city, self, settings=self.app_settings,
                             city_label=self.cb_city.currentText(),
-                            prefill_favorite=not self.trip.steps)
+                            prefill_favorite=not self.trip.steps,
+                            trip_date=self.ed_date.text().strip())
         if line is not None:
             dlg.preselect(line, start_station)
         if dlg.exec():
@@ -379,7 +409,8 @@ class MainWindow(QMainWindow):
         if not (0 <= i < len(self.trip.steps)):
             return
         dlg = AddStepDialog(self.city, self, step=self.trip.steps[i],
-                            settings=self.app_settings, city_label=self.cb_city.currentText())
+                            settings=self.app_settings, city_label=self.cb_city.currentText(),
+                            trip_date=self.ed_date.text().strip())
         if dlg.exec():
             step = dlg.result_step()
             if step is not None:

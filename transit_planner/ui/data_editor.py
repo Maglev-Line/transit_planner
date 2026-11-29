@@ -152,6 +152,11 @@ class DataEditor(QDialog):
         self.ed_last = QLineEdit()
         self.ed_last.setPlaceholderText("22:30")
         form.addWidget(self.ed_last, 3, 5)
+        form.addWidget(QLabel("所属系统"), 3, 2)
+        self.cb_system = QComboBox()
+        self.cb_system.setEditable(True)
+        self.cb_system.setToolTip("分系统：同一系统内同名站为同一座车站；不同系统的同名站是两座车站，换乘需登记转乘站组")
+        form.addWidget(self.cb_system, 3, 3)
         self.chk_ring = QCheckBox("环线（首尾相连）")
         form.addWidget(self.chk_ring, 3, 0, 1, 2)
         rv.addLayout(form)
@@ -274,23 +279,36 @@ class DataEditor(QDialog):
                 branch_ids = {ln.id for ln in find_branch_lines(self.current_city, main)}
         self.list_lines.blockSignals(True)
         self.list_lines.clear()
-        for ln in self.current_city.lines:
-            text = ("　└ " + ln.name) if ln.id in branch_ids else ln.name
-            item = QListWidgetItem(swatch(ln.color, ln.color2), text)
-            item.setData(Qt.UserRole, ln.id)
-            self.list_lines.addItem(item)
+        # 按运营系统分组显示（分系统后同名站分属不同系统）
+        for system, group in self.current_city.lines_by_system():
+            header = QListWidgetItem(f"── {system or '未分系统'} ──")
+            header.setFlags(Qt.NoItemFlags)
+            header.setForeground(QColor("#7a7a7a"))
+            font = header.font()
+            font.setBold(True)
+            header.setFont(font)
+            self.list_lines.addItem(header)
+            for ln in group:
+                text = ("　└ " + ln.name) if ln.id in branch_ids else ln.name
+                item = QListWidgetItem(swatch(ln.color, ln.color2), text)
+                item.setData(Qt.UserRole, ln.id)
+                self.list_lines.addItem(item)
         row = -1
-        for i in range(self.list_lines.count()):
-            if self.list_lines.item(i).data(Qt.UserRole) == prev:
-                row = i
-                break
+        if prev:
+            for i in range(self.list_lines.count()):
+                if self.list_lines.item(i).data(Qt.UserRole) == prev:
+                    row = i
+                    break
         if row >= 0:
             self.list_lines.setCurrentRow(row)
-        elif self.list_lines.count() > 0:
-            self.list_lines.setCurrentRow(0)
+        else:
+            first_line = next((i for i in range(self.list_lines.count())
+                               if self.list_lines.item(i).data(Qt.UserRole)), -1)
+            if first_line >= 0:
+                self.list_lines.setCurrentRow(first_line)
         self.list_lines.blockSignals(False)
         item = self.list_lines.currentItem()
-        if item is None:
+        if item is None or not item.data(Qt.UserRole):
             self._load_line_to_form(None)
         else:
             self._load_line_to_form(self.current_city.line(item.data(Qt.UserRole)))
@@ -299,7 +317,10 @@ class DataEditor(QDialog):
         item = self.list_lines.currentItem()
         if item is None or self.current_city is None:
             return None
-        return self.current_city.line(item.data(Qt.UserRole))
+        lid = item.data(Qt.UserRole)
+        if not lid:      # 分组标题
+            return None
+        return self.current_city.line(lid)
 
     def _on_line_selected(self, cur, prev):
         if cur is None:
@@ -319,6 +340,9 @@ class DataEditor(QDialog):
             QMessageBox.information(self, "提示", "ID 已存在")
             return
         line = Line(id=lid, name=lid)
+        systems = self.current_city.all_system_names()
+        if systems:
+            line.system = systems[0]
         self.current_city.lines.append(line)
         self._reload_lines(select_id=lid)
 
@@ -346,6 +370,7 @@ class DataEditor(QDialog):
             self.sp_rush.setValue(5)
             self.sp_normal.setValue(10)
             self.chk_ring.setChecked(False)
+            self._populate_system_combo("")
             self.ed_directions.clear()
             self.diagram.set_line(self.current_city, None)
             return
@@ -353,6 +378,7 @@ class DataEditor(QDialog):
         self.ed_name.setText(line.name)
         self.ed_short.setText(line.short_name)
         self.ed_operator.setText(line.operator)
+        self._populate_system_combo(line.system)
         self.ed_first.setText(line.first_train)
         self.ed_last.setText(line.last_train)
         idx = self.cb_type.findData(line.type)
@@ -384,6 +410,17 @@ class DataEditor(QDialog):
         if hasattr(self, "diagram"):
             self.diagram.update()
 
+    def _populate_system_combo(self, value: str = ""):
+        """填充「所属系统」下拉：本城市已声明的系统 + 当前线路的系统。"""
+        names = self.current_city.all_system_names() if self.current_city else []
+        if value and value not in names:
+            names = [*names, value]
+        self.cb_system.blockSignals(True)
+        self.cb_system.clear()
+        self.cb_system.addItems(names)
+        self.cb_system.setCurrentText(value)
+        self.cb_system.blockSignals(False)
+
     def _pick_color(self):
         color = QColorDialog.getColor(QColor(self._line_color))
         if color.isValid():
@@ -406,6 +443,9 @@ class DataEditor(QDialog):
         ln.name = self.ed_name.text().strip() or ln.id
         ln.short_name = self.ed_short.text().strip() or ln.name
         ln.operator = self.ed_operator.text().strip()
+        ln.system = self.cb_system.currentText().strip()
+        if ln.system and self.current_city is not None and ln.system not in self.current_city.systems:
+            self.current_city.systems.append(ln.system)
         ln.type = self.cb_type.currentData()
         ln.color = getattr(self, "_line_color", "#888888")
         if self.chk_clear_color2.isChecked():
@@ -501,7 +541,7 @@ class DataEditor(QDialog):
         stations = ([split] + ext) if right else (ext + [split])
         branch = Line(id=bid, name=name, short_name=short,
                       type=main.type, color=main.color, color2=main.color2,
-                      operator=main.operator, stations=stations,
+                      operator=main.operator, system=main.system, stations=stations,
                       travel_minutes=[self.sp_default_seg.value()] * count,
                       headway_rush=main.headway_rush, headway_normal=main.headway_normal,
                       first_train=main.first_train, last_train=main.last_train,
